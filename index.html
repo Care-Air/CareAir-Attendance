@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Staff Attendance</title>
+<style>
+:root{--bg:#ffffff;--soft:#f3f8ff;--tx:#0f1f3d;--mu:#5b6b86;--bd:#cfe0f7;--ac:#1d4ed8;--ac2:#2563eb;--err:#c62828}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Tahoma,sans-serif}
+header{background:var(--ac);color:#fff;padding:20px 16px;text-align:center}
+header h1{margin:0;font-size:21px}header p{margin:2px 0 0;opacity:.9;font-size:14px}
+main{max-width:640px;margin:0 auto;padding:16px}
+.card{background:#fff;border:1px solid var(--bd);border-radius:16px;padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(29,78,216,.07)}
+h2{margin:0 0 8px;font-size:18px;color:var(--ac)}
+label{display:block;margin:12px 0 4px;color:var(--mu);font-size:14px}
+input{width:100%;padding:13px;font-size:16px;border:1px solid var(--bd);border-radius:10px;background:var(--soft);color:var(--tx)}
+input:focus{outline:2px solid var(--ac2);background:#fff}
+button{font:inherit;padding:13px;border-radius:10px;border:1px solid var(--ac);background:#fff;color:var(--ac);cursor:pointer;font-weight:600}
+button.sel,button.in{background:var(--ac);color:#fff}
+button.out{background:#fff;color:var(--ac);border:2px solid var(--ac)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:10px;margin-top:18px}.row>*{flex:1}
+.msg{margin-top:14px;padding:12px;border-radius:10px;border:1px solid var(--bd);background:var(--soft)}
+.msg.ok{border-color:var(--ac2);color:var(--ac)}.msg.err{border-color:var(--err);color:var(--err);background:#fff5f5}
+.hide{display:none}.mu{color:var(--mu);font-size:14px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}
+th{background:var(--soft);color:var(--ac)}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--bd)}
+#qr{display:block;margin:10px auto;background:#fff;border:1px solid var(--bd);border-radius:10px;max-width:100%;height:auto;image-rendering:pixelated}
+#qr:fullscreen{width:min(95vw,95vh);height:auto;margin:auto;border:0}
+.link{background:none;border:0;color:var(--mu);text-decoration:underline;display:block;margin:20px auto;font-size:14px;font-weight:400}
+</style></head>
+<body>
+<header><h1>🕘 Staff Attendance</h1><p id="today"></p></header>
+<main>
+
+<section id="vEmp">
+ <div class="card">
+  <h2 id="title">Check in / out</h2>
+  <label for="id">Employee ID</label><input id="id" inputmode="numeric" autocomplete="off" placeholder="e.g. 101">
+  <div id="siteBox" class="hide"><label for="site">Site / client name</label><input id="site" placeholder="e.g. Client X – Nasr City"></div>
+  <div class="row"><button class="in" id="bIn">Check in</button><button class="out" id="bOut">Check out</button></div>
+  <div class="msg hide" id="msg"></div>
+  <div class="msg err hide" id="need"></div>
+ </div>
+ <button class="link" id="toAdmin">Admin</button>
+</section>
+
+<section id="vAdm" class="hide">
+ <div class="card" id="login"><h2>Admin PIN</h2><input id="pin" type="password" placeholder="PIN">
+  <div class="row"><button class="sel" id="bLogin">Open</button></div><div class="msg err hide" id="err"></div></div>
+ <div id="panel" class="hide">
+  <div class="card"><h2>Attendance</h2>
+   <label for="date">Date</label><input type="date" id="date">
+   <div class="row"><button class="sel" id="bX">⬇ Download Excel</button></div>
+   <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Time</th><th>Name</th><th>Type</th><th>Action</th><th>Site</th></tr></thead><tbody id="rows"></tbody></table></div>
+   <p class="mu" id="empty">No records for this date.</p></div>
+  <div class="card"><h2>Office QR code</h2>
+   <p class="mu">This code changes every minute, so a copied link stops working. Open this page on a screen or tablet at the entrance and tap “Show on screen”. Do not print it.</p>
+   <input id="base" placeholder="Website address (leave empty to use this page)">
+   <img id="qr" alt="QR code" width="300" height="300"><p class="mu" id="qurl" style="text-align:center;word-break:break-all"></p>
+   <div class="row"><button id="bP">🖥 Show on screen</button></div></div>
+  <div class="card"><h2>On-site staff: today’s links</h2>
+   <p class="mu"><b>One link for everyone:</b> post it in your WhatsApp group. Anyone can use it, and each person enters their own ID. It works only today.</p>
+   <div class="row"><button id="gC">📋 Copy group link</button><button class="sel" id="gW">Share to WhatsApp</button></div>
+   <p class="mu" style="margin-top:18px"><b>Or personal links:</b> one per person.</p>
+   <div id="links"></div></div>
+  <div class="card"><h2>Reset an employee’s phone</h2>
+   <p class="mu">Each employee ID works from one phone only. Use this if someone gets a new phone.</p>
+   <input id="rid" placeholder="Employee ID"><div class="row"><button id="bR">Reset phone</button></div><div class="msg hide" id="rmsg"></div></div>
+ </div>
+ <button class="link" id="toEmp">← Back to check-in</button>
+</section>
+</main>
+
+<script src="config.js"></script>
+<script src="qrcode.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const API_URL = (window.API_URL || '').trim();
+let pin = '';
+$('today').textContent = new Date().toLocaleDateString(undefined, { weekday:'long', day:'numeric', month:'long', year:'numeric' });
+
+/* ---------- talk to the backend (Google Apps Script, or the Node server) ---------- */
+const NOCONN = { error: 'Could not reach the server. Check your internet connection.' };
+async function api(route, data){
+  data = data || {};
+  try {
+    if (API_URL){
+      const r = await fetch(API_URL, { method:'POST', body:JSON.stringify(Object.assign({ route, pin }, data)) });
+      return await r.json();
+    }
+    const m = { punch:['POST','/api/punch'], log:['GET','/api/log'], qr:['GET','/api/qr'], links:['GET','/api/onsite-links'], reset:['POST','/api/reset-device'] }[route];
+    const opt = { method:m[0], headers:{ 'x-admin-pin':pin } }; let url = m[1];
+    if (m[0] === 'GET') url += '?' + new URLSearchParams(data); else { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(data); }
+    const r = await fetch(url, opt), j = await r.json();
+    return Array.isArray(j) ? { rows:j } : j;
+  } catch(e){ return NOCONN; }
+}
+
+/* ---------- employee page vs admin page ---------- */
+function view(v){ $('vEmp').classList.toggle('hide', v!=='emp'); $('vAdm').classList.toggle('hide', v!=='adm'); }
+$('toAdmin').onclick = () => view('adm'); $('toEmp').onclick = () => view('emp');
+if (location.hash === '#admin') view('adm');
+
+/* ---------- employee check-in ---------- */
+let kind = 'Office';
+const q = new URLSearchParams(location.search), k = q.get('k'), g = q.get('g'), o = q.get('o');
+const clean = () => history.replaceState(null, '', location.pathname + location.hash);
+if (k) { sessionStorage.removeItem('group'); sessionStorage.removeItem('onsite'); sessionStorage.setItem('officeKey', k); clean(); }
+if (g) { sessionStorage.removeItem('officeKey'); sessionStorage.removeItem('onsite'); sessionStorage.setItem('group', g); clean(); }
+if (o) { sessionStorage.removeItem('officeKey'); sessionStorage.removeItem('group'); sessionStorage.setItem('onsite', o); clean(); }
+const groupTok = sessionStorage.getItem('group'), onsite = sessionStorage.getItem('onsite');
+$('id').value = localStorage.getItem('empId') || '';
+let deviceId = localStorage.getItem('deviceId');
+if (!deviceId) { deviceId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); localStorage.setItem('deviceId', deviceId); }
+
+/* the page opens in ONE mode: QR code = Office, daily link = On-site */
+if (groupTok || onsite) { kind = 'On-site'; $('siteBox').classList.remove('hide'); $('title').textContent = '📍 On-site check-in'; if (onsite) $('id').value = onsite.split('.')[0]; }
+else if (sessionStorage.getItem('officeKey')) { $('title').textContent = '🏢 Office check-in'; }
+else {
+  const n = $('need'); n.classList.remove('hide');
+  n.textContent = location.protocol === 'file:'
+    ? 'This page was opened as a file. Open the website address instead.'
+    : 'To check in, scan the QR code at the office entrance, or open the link your manager sent you today.';
+  ['bIn','bOut','id','site'].forEach(x => $(x).disabled = true);
+}
+function say(t, c){ const m=$('msg'); m.className='msg '+(c||''); m.textContent=t; }
+
+async function punch(action){
+  const id = $('id').value.trim();
+  if (!id) return say('Please enter your employee ID.', 'err');
+  $('bIn').disabled = $('bOut').disabled = true; say('Saving…');
+  const j = await api('punch', { id, action, kind, site:$('site').value, key:sessionStorage.getItem('officeKey'),
+    otoken:onsite ? onsite.split('.')[1] : '', gtoken:groupTok || '', deviceId });
+  if (j.error) say('❌ ' + j.error, 'err');
+  else { localStorage.setItem('empId', id); say('✅ ' + j.name + ' — ' + (action==='in' ? 'checked in' : 'checked out') + ' at ' + j.time, 'ok'); }
+  $('bIn').disabled = $('bOut').disabled = false;
+}
+$('bIn').onclick = () => punch('in'); $('bOut').onclick = () => punch('out');
+
+/* ---------- admin ---------- */
+$('date').value = new Date().toLocaleDateString('en-CA');
+const baseUrl = () => $('base').value.trim() || (location.origin + location.pathname.replace(/[^/]*$/, ''));
+
+async function load(){
+  const j = await api('log', { date:$('date').value });
+  if (j.error){ $('err').textContent = j.error; $('err').classList.remove('hide'); return false; }
+  const tb = $('rows'); tb.textContent = ''; $('empty').classList.toggle('hide', j.rows.length > 0);
+  j.rows.forEach(x => {
+    const tr = document.createElement('tr');
+    [x.Time, x.Name, x.Type, x.Action, x.Site].forEach(v => { const td=document.createElement('td'); td.textContent = v || ''; tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
+  return true;
+}
+async function qr(){
+  const j = await api('qr', { base:baseUrl() }); if (j.error) return;
+  const c = qrcode(0, 'M'); c.addData(j.url); c.make();
+  $('qr').src = c.createDataURL(8, 4); $('qurl').textContent = j.url;
+}
+const copy = async (btn, text) => { try { await navigator.clipboard.writeText(text); btn.textContent = '✅ Copied'; } catch(e){ prompt('Copy this link:', text); } };
+async function links(){
+  const j = await api('links', { base:baseUrl() }), box = $('links'); box.textContent = ''; if (j.error) return;
+  $('gC').onclick = () => copy($('gC'), j.group);
+  $('gW').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent('Check-in link for today (on-site staff): ' + j.group), '_blank');
+  j.links.forEach(x => {
+    const row = document.createElement('div'); row.className = 'row'; row.style.alignItems = 'center'; row.style.marginTop = '8px';
+    const n = document.createElement('span'); n.textContent = x.name + ' (' + x.id + ')';
+    const c = document.createElement('button'); c.textContent = '📋 Copy'; c.onclick = () => copy(c, x.url);
+    const w = document.createElement('button'); w.textContent = 'WhatsApp';
+    w.onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent('Good morning ' + x.name + ', your check-in link for today: ' + x.url), '_blank');
+    row.append(n, c, w); box.appendChild(row);
+  });
+}
+$('bLogin').onclick = async () => {
+  pin = $('pin').value;
+  if (await load()){ $('login').classList.add('hide'); $('panel').classList.remove('hide'); qr(); links(); setInterval(load, 30000); setInterval(qr, 30000); }
+};
+$('date').onchange = load; $('base').onchange = () => { qr(); links(); };
+$('bP').onclick = () => { const el = $('qr'); (el.requestFullscreen || el.webkitRequestFullscreen || (()=>{})).call(el); };
+$('bR').onclick = async () => {
+  const j = await api('reset', { id:$('rid').value.trim() }), m = $('rmsg'); m.classList.remove('hide');
+  m.textContent = j.error ? '❌ ' + j.error : '✅ Done. The next phone they use will be registered.';
+};
+$('bX').onclick = async () => {
+  if (API_URL){ const j = await api('export'); if (j.url) location.href = j.url; else alert(j.error || 'Error'); return; }   // opens the Google Sheet as .xlsx
+  const r = await fetch('/api/export', { headers:{ 'x-admin-pin':pin } }), b = await r.blob();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'attendance.xlsx'; a.click();
+};
+</script>
+</body></html>
