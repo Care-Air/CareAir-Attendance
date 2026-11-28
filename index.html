@@ -1,13 +1,15 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Staff Attendance</title>
+<title>Care Air – Staff Attendance</title>
+<link rel="icon" type="image/png" href="favicon.png">
 <style>
 :root{--bg:#ffffff;--soft:#f3f8ff;--tx:#0f1f3d;--mu:#5b6b86;--bd:#cfe0f7;--ac:#1d4ed8;--ac2:#2563eb;--err:#c62828}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Tahoma,sans-serif}
-header{background:var(--ac);color:#fff;padding:20px 16px;text-align:center}
-header h1{margin:0;font-size:21px}header p{margin:2px 0 0;opacity:.9;font-size:14px}
+header{background:var(--ac);color:#fff;text-align:center}
+.brand{background:#000;padding:8px 0;line-height:0}.brand img{height:150px;max-width:90%;object-fit:contain}
+.bar{padding:12px 16px}header h1{margin:0;font-size:21px}header p{margin:2px 0 0;opacity:.9;font-size:14px}
 main{max-width:640px;margin:0 auto;padding:16px}
 .card{background:#fff;border:1px solid var(--bd);border-radius:16px;padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(29,78,216,.07)}
 h2{margin:0 0 8px;font-size:18px;color:var(--ac)}
@@ -29,7 +31,7 @@ th{background:var(--soft);color:var(--ac)}th,td{text-align:left;padding:8px;bord
 .link{background:none;border:0;color:var(--mu);text-decoration:underline;display:block;margin:20px auto;font-size:14px;font-weight:400}
 </style></head>
 <body>
-<header><h1>🕘 Staff Attendance</h1><p id="today"></p></header>
+<header><div class="brand"><img src="logo.jpg" alt="Care Air HVAC"></div><div class="bar"><h1>Staff Attendance</h1><p id="today"></p></div></header>
 <main>
 
 <section id="vEmp">
@@ -96,6 +98,8 @@ async function api(route, data){
   } catch(e){ return NOCONN; }
 }
 
+if (API_URL) fetch(API_URL, { method:'POST', body:JSON.stringify({ route:'ping' }) }).catch(() => {});   // wake the backend while the page loads
+
 /* ---------- employee page vs admin page ---------- */
 function view(v){ $('vEmp').classList.toggle('hide', v!=='emp'); $('vAdm').classList.toggle('hide', v!=='adm'); }
 $('toAdmin').onclick = () => view('adm'); $('toEmp').onclick = () => view('emp');
@@ -141,25 +145,23 @@ $('bIn').onclick = () => punch('in'); $('bOut').onclick = () => punch('out');
 $('date').value = new Date().toLocaleDateString('en-CA');
 const baseUrl = () => $('base').value.trim() || (location.origin + location.pathname.replace(/[^/]*$/, ''));
 
-async function load(){
-  const j = await api('log', { date:$('date').value });
-  if (j.error){ $('err').textContent = j.error; $('err').classList.remove('hide'); return false; }
-  const tb = $('rows'); tb.textContent = ''; $('empty').classList.toggle('hide', j.rows.length > 0);
-  j.rows.forEach(x => {
+function renderRows(rows){
+  const tb = $('rows'); tb.textContent = ''; $('empty').classList.toggle('hide', rows.length > 0);
+  rows.forEach(x => {
     const tr = document.createElement('tr');
     [x.Time, x.Name, x.Type, x.Action, x.Site].forEach(v => { const td=document.createElement('td'); td.textContent = v || ''; tr.appendChild(td); });
     tb.appendChild(tr);
   });
-  return true;
 }
-async function qr(){
-  const j = await api('qr', { base:baseUrl() }); if (j.error) return;
-  const c = qrcode(0, 'M'); c.addData(j.url); c.make();
-  $('qr').src = c.createDataURL(8, 4); $('qurl').textContent = j.url;
+function renderQR(url){
+  const c = qrcode(0, 'M'); c.addData(url); c.make();
+  $('qr').src = c.createDataURL(8, 4); $('qurl').textContent = url;
 }
+async function load(){ const j = await api('log', { date:$('date').value }); if (!j.error) renderRows(j.rows); return j; }
+async function qr(){ const j = await api('qr', { base:baseUrl() }); if (!j.error) renderQR(j.url); }
 const copy = async (btn, text) => { try { await navigator.clipboard.writeText(text); btn.textContent = '✅ Copied'; } catch(e){ prompt('Copy this link:', text); } };
-async function links(){
-  const j = await api('links', { base:baseUrl() }), box = $('links'); box.textContent = ''; if (j.error) return;
+function renderLinks(j){
+  const box = $('links'); box.textContent = '';
   $('gC').onclick = () => copy($('gC'), j.group);
   $('gW').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent('Check-in link for today (on-site staff): ' + j.group), '_blank');
   j.links.forEach(x => {
@@ -171,10 +173,26 @@ async function links(){
     row.append(n, c, w); box.appendChild(row);
   });
 }
+async function links(){ const j = await api('links', { base:baseUrl() }); if (!j.error) renderLinks(j); }
+
+/* everything the admin page needs, in ONE request (much faster than three) */
+async function dashboard(){
+  const a = { date:$('date').value, base:baseUrl() };
+  if (API_URL) return api('dashboard', a);
+  const [lg, q, l] = await Promise.all([api('log', { date:a.date }), api('qr', { base:a.base }), api('links', { base:a.base })]);
+  return lg.error ? lg : { rows:lg.rows, qr:q, links:l };
+}
 $('bLogin').onclick = async () => {
-  pin = $('pin').value;
-  if (await load()){ $('login').classList.add('hide'); $('panel').classList.remove('hide'); qr(); links(); setInterval(load, 30000); setInterval(qr, 30000); }
+  pin = $('pin').value; const b = $('bLogin');
+  b.disabled = true; b.textContent = 'Opening…'; $('err').classList.add('hide');
+  const j = await dashboard();
+  b.disabled = false; b.textContent = 'Open';
+  if (j.error){ $('err').textContent = j.error; $('err').classList.remove('hide'); return; }
+  renderRows(j.rows); if (j.qr && j.qr.url) renderQR(j.qr.url); if (j.links && j.links.links) renderLinks(j.links);
+  $('login').classList.add('hide'); $('panel').classList.remove('hide');
+  setInterval(load, 30000); setInterval(qr, 30000);
 };
+$('pin').addEventListener('keydown', e => { if (e.key === 'Enter') $('bLogin').click(); });
 $('date').onchange = load; $('base').onchange = () => { qr(); links(); };
 $('bP').onclick = () => { const el = $('qr'); (el.requestFullscreen || el.webkitRequestFullscreen || (()=>{})).call(el); };
 $('bR').onclick = async () => {
